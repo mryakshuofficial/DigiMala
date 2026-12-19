@@ -1,0 +1,495 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  DELETED
+}
+
+enum WorkspaceStatus {
+  ACTIVE
+  SUSPENDED
+  ARCHIVED
+  DELETED
+}
+
+enum WorkspaceRole {
+  OWNER
+  ADMIN
+  MODERATOR
+  MEMBER
+}
+
+enum MembershipStatus {
+  ACTIVE
+  PENDING
+  SUSPENDED
+  REMOVED
+}
+
+enum JoinRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  CANCELLED
+  EXPIRED
+}
+
+enum CampaignStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  COMPLETED
+  CANCELLED
+}
+
+enum PostStatus {
+  PUBLISHED
+  PENDING
+  HIDDEN
+  DELETED
+}
+
+enum ReactionType {
+  LIKE
+  PRAY
+  RESPECT
+}
+
+enum ReportStatus {
+  OPEN
+  REVIEWED
+  DISMISSED
+  ACTIONED
+}
+
+enum EventRegistrationStatus {
+  REGISTERED
+  WAITLIST
+  CANCELLED
+  ATTENDED
+  NO_SHOW
+}
+
+enum NotificationCategory {
+  DAILY_JAP
+  DAILY_GOAL
+  STREAK
+  EVENT
+  WORKSPACE_UPDATES
+  JOIN_APPROVAL
+  CAMPAIGN_UPDATES
+  ANNOUNCEMENTS
+}
+
+enum SyncOperationStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  DEAD_LETTER
+}
+
+enum AuditAction {
+  ROLE_CHANGE
+  MEMBER_SUSPEND
+  MEMBER_RESTORE
+  MEMBER_REMOVE
+  WORKSPACE_DELETE
+  JOIN_CODE_REGENERATE
+  CONTENT_MODERATION
+  CAMPAIGN_CANCEL
+  SUPER_ADMIN_ACTION
+}
+
+enum PlatformRole {
+  USER
+  SUPER_ADMIN
+}
+
+model User {
+  id                String             @id @default(uuid())
+  email             String?            @unique
+  mobile            String?            @unique
+  passwordHash      String?
+  fullName          String
+  preferredLanguage String             @default("en")
+  platformRole      PlatformRole       @default(USER)
+  status            UserStatus         @default(ACTIVE)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  sessions          UserSession[]
+  settings          UserSettings?
+  memberships       WorkspaceMember[]
+  japSessions       JapSession[]
+  posts             CommunityPost[]
+  comments          CommunityComment[]
+  notifications     Notification[]
+  auditLogs         AuditLog[]         @relation("AuditActor")
+  workspaces        Workspace[]
+}
+
+model UserSession {
+  id               String    @id @default(uuid())
+  userId           String
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokenHash String
+  deviceLabel      String?
+  userAgent        String?
+  ipHash           String?
+  revokedAt        DateTime?
+  expiresAt        DateTime
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([userId, revokedAt])
+}
+
+model UserSettings {
+  userId                String   @id
+  user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  language              String   @default("en")
+  appearanceJson        Json     @default("{}")
+  notificationPrefsJson Json     @default("{}")
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+}
+
+model Workspace {
+  id           String                 @id @default(uuid())
+  code         String                 @unique @db.VarChar(16)
+  name         String
+  shortName    String?
+  type         String
+  status       WorkspaceStatus        @default(ACTIVE)
+  ownerId      String
+  owner        User                   @relation(fields: [ownerId], references: [id])
+  settingsJson Json                   @default("{}")
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+  members      WorkspaceMember[]
+  joinRequests WorkspaceJoinRequest[]
+  invitations  WorkspaceInvitation[]
+  campaigns    JapCampaign[]
+  posts        CommunityPost[]
+  events       WorkspaceEvent[]
+  contents     SpiritualContent[]
+  auditLogs    AuditLog[]
+
+  @@index([ownerId])
+  @@index([status])
+}
+
+model WorkspaceMember {
+  id          String           @id @default(uuid())
+  workspaceId String
+  userId      String
+  role        WorkspaceRole
+  status      MembershipStatus @default(ACTIVE)
+  joinedAt    DateTime         @default(now())
+  suspendedAt DateTime?
+  workspace   Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([workspaceId, status])
+  @@index([userId])
+}
+
+model WorkspaceJoinRequest {
+  id          String            @id @default(uuid())
+  workspaceId String
+  userId      String
+  status      JoinRequestStatus @default(PENDING)
+  reason      String?
+  createdAt   DateTime          @default(now())
+  decidedAt   DateTime?
+  decidedById String?
+  workspace   Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId, status])
+  @@index([workspaceId, status])
+}
+
+model WorkspaceInvitation {
+  id             String           @id @default(uuid())
+  workspaceId    String
+  identifier     String
+  identifierType String
+  role           WorkspaceRole    @default(MEMBER)
+  status         InvitationStatus @default(PENDING)
+  invitedById    String
+  expiresAt      DateTime?
+  createdAt      DateTime         @default(now())
+  workspace      Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, status])
+  @@index([identifier])
+}
+
+model JapDefinition {
+  id          String       @id @default(uuid())
+  ownerUserId String?
+  workspaceId String?
+  name        String
+  mantraText  String?
+  beadTarget  Int          @default(108)
+  language    String       @default("sa")
+  isOfficial  Boolean      @default(false)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  sessions    JapSession[]
+}
+
+model JapSession {
+  id              String                 @id @default(uuid())
+  clientId        String                 @unique
+  userId          String
+  workspaceId     String?
+  japDefinitionId String?
+  startedAt       DateTime
+  endedAt         DateTime?
+  totalJap        Int                    @default(0)
+  completedMalas  Int                    @default(0)
+  durationMs      Int                    @default(0)
+  metadata        Json                   @default("{}")
+  createdAt       DateTime               @default(now())
+  user            User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  japDefinition   JapDefinition?         @relation(fields: [japDefinitionId], references: [id])
+  contributions   CampaignContribution[]
+
+  @@index([userId, startedAt])
+  @@index([workspaceId, startedAt])
+}
+
+model JapCampaign {
+  id            String                 @id @default(uuid())
+  workspaceId   String
+  name          String
+  status        CampaignStatus         @default(DRAFT)
+  targetJap     Int
+  startAt       DateTime
+  endAt         DateTime
+  createdById   String
+  settingsJson  Json                   @default("{}")
+  createdAt     DateTime               @default(now())
+  updatedAt     DateTime               @updatedAt
+  workspace     Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  contributions CampaignContribution[]
+
+  @@index([workspaceId, status])
+}
+
+model CampaignContribution {
+  id           String       @id @default(uuid())
+  campaignId   String?
+  workspaceId  String?
+  userId       String
+  japSessionId String?
+  totalJap     Int
+  approvedAt   DateTime?
+  createdAt    DateTime     @default(now())
+  campaign     JapCampaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  japSession   JapSession?  @relation(fields: [japSessionId], references: [id], onDelete: SetNull)
+
+  @@index([campaignId])
+  @@index([workspaceId, userId])
+}
+
+model CommunityPost {
+  id          String              @id @default(uuid())
+  workspaceId String
+  authorId    String
+  status      PostStatus          @default(PUBLISHED)
+  type        String
+  title       String?
+  body        String
+  mediaJson   Json                @default("[]")
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+  workspace   Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  author      User                @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  comments    CommunityComment[]
+  reactions   CommunityReaction[]
+  reports     CommunityReport[]
+
+  @@index([workspaceId, status, createdAt])
+}
+
+model CommunityComment {
+  id        String        @id @default(uuid())
+  postId    String
+  authorId  String
+  body      String
+  status    PostStatus    @default(PUBLISHED)
+  createdAt DateTime      @default(now())
+  post      CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  author    User          @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([postId, status])
+}
+
+model CommunityReaction {
+  id        String        @id @default(uuid())
+  postId    String
+  userId    String
+  type      ReactionType
+  createdAt DateTime      @default(now())
+  post      CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId, type])
+}
+
+model CommunityReport {
+  id         String         @id @default(uuid())
+  postId     String?
+  commentId  String?
+  reporterId String
+  reason     String
+  status     ReportStatus   @default(OPEN)
+  createdAt  DateTime       @default(now())
+  reviewedAt DateTime?
+  post       CommunityPost? @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+}
+
+model WorkspaceEvent {
+  id            String              @id @default(uuid())
+  workspaceId   String
+  title         String
+  startsAt      DateTime
+  endsAt        DateTime?
+  capacity      Int?
+  venue         String?
+  onlineUrl     String?
+  createdById   String
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+  workspace     Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  registrations EventRegistration[]
+
+  @@index([workspaceId, startsAt])
+}
+
+model EventRegistration {
+  id        String                  @id @default(uuid())
+  eventId   String
+  userId    String
+  status    EventRegistrationStatus @default(REGISTERED)
+  createdAt DateTime                @default(now())
+  event     WorkspaceEvent          @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId])
+}
+
+model SpiritualContent {
+  id          String         @id @default(uuid())
+  workspaceId String?
+  title       String
+  category    String
+  language    String
+  textContent String?
+  videoUrl    String?
+  isOfficial  Boolean        @default(false)
+  mediaJson   Json           @default("[]")
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  workspace   Workspace?     @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  savedBy     SavedContent[]
+
+  @@index([workspaceId, category])
+}
+
+model SavedContent {
+  id        String           @id @default(uuid())
+  userId    String
+  contentId String
+  createdAt DateTime         @default(now())
+  content   SpiritualContent @relation(fields: [contentId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, contentId])
+}
+
+model MediaAsset {
+  id          String   @id @default(uuid())
+  ownerUserId String?
+  workspaceId String?
+  storageKey  String   @unique
+  url         String?
+  mimeType    String
+  sizeBytes   BigInt
+  durationMs  Int?
+  createdAt   DateTime @default(now())
+
+  @@index([workspaceId])
+  @@index([ownerUserId])
+}
+
+model Notification {
+  id        String               @id @default(uuid())
+  userId    String
+  category  NotificationCategory
+  title     String
+  body      String
+  route     String?
+  readAt    DateTime?
+  createdAt DateTime             @default(now())
+  user      User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+}
+
+model NotificationPreference {
+  id          String   @id @default(uuid())
+  userId      String   @unique
+  preferences Json     @default("{}")
+  updatedAt   DateTime @updatedAt
+}
+
+model SyncOperation {
+  id            String              @id @default(uuid())
+  clientOpId    String              @unique
+  userId        String
+  workspaceId   String?
+  operationType String
+  payload       Json
+  status        SyncOperationStatus @default(PENDING)
+  attemptCount  Int                 @default(0)
+  lastErrorCode String?
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+
+  @@index([userId, status, createdAt])
+  @@index([workspaceId, status])
+}
+
+model AuditLog {
+  id          String      @id @default(uuid())
+  actorId     String?
+  actor       User?       @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  action      AuditAction
+  targetType  String
+  targetId    String
+  workspaceId String?
+  workspace   Workspace?  @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  metadata    Json        @default("{}")
+  createdAt   DateTime    @default(now())
+
+  @@index([workspaceId, createdAt])
+  @@index([actorId, createdAt])
+  @@index([action, createdAt])
+}

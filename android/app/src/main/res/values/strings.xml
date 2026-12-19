@@ -1,0 +1,5 @@
+<resources>
+    <string name="fingerprint_mala_accessibility_label">DigiMala Fingerprint Mala</string>
+    <string name="fingerprint_mala_accessibility_summary">Counts one bead from supported fingerprint swipe gestures.</string>
+    <string name="fingerprint_mala_accessibility_description">DigiMala uses only fingerprint swipe gestures for Mala counting. It does not read screen text or typed content.</string>
+</resources>
